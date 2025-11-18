@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Mini Wordle — Easy Clone</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{
+      --bg:#0f1724; --cell:#111827; --text:#e6eef8;
+      --gray:#6b7280; --yellow:#b45309; --green:#15803d;
+    }
+    html,body{height:100%; margin:0; font-family:system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;}
+    body{background:linear-gradient(180deg,#041024 0%, #071527 100%); color:var(--text); display:flex; align-items:center; justify-content:center; padding:24px;}
+    .game{width:100%; max-width:460px}
+    h1{margin:0 0 12px; font-size:20px; text-align:center}
+    .board{display:grid; grid-template-rows:repeat(6,1fr); gap:8px; margin-bottom:14px}
+    .row{display:grid; grid-template-columns:repeat(5,1fr); gap:8px}
+    .cell{aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; background:var(--cell); border-radius:6px; font-weight:700; font-size:20px; color:var(--text); text-transform:uppercase; user-select:none}
+    .cell.filled{border:2px solid rgba(255,255,255,0.06)}
+    .cell.correct{background:var(--green); color:white; transform:scale(1.03)}
+    .cell.present{background:var(--yellow); color:black}
+    .cell.absent{background:var(--gray); color:white}
+    .keyboard{display:grid; gap:8px; grid-template-rows:repeat(3,1fr)}
+    .kb-row{display:flex; gap:6px; justify-content:center}
+    .key{padding:10px 12px; border-radius:6px; background:#111827; cursor:pointer; user-select:none; font-weight:700}
+    .key.wide{padding:10px 18px}
+    .key.absent{background:var(--gray); color:white}
+    .key.present{background:var(--yellow); color:black}
+    .key.correct{background:var(--green); color:white}
+    .controls{text-align:center; margin-top:10px}
+    .btn{background:#0b1220; border:1px solid rgba(255,255,255,0.04); color:var(--text); padding:8px 12px; border-radius:6px; cursor:pointer}
+    .message{margin:10px 0; text-align:center}
+    footer{margin-top:12px; font-size:12px; text-align:center; color:#9aa7bc}
+  </style>
+</head>
+<body>
+  <div class="game" id="game">
+    <h1>Mini Wordle — 5 letters, 6 tries</h1>
+
+    <div class="board" id="board" aria-hidden="false">
+      <!-- rows and cells injected by JS -->
+    </div>
+
+    <div class="keyboard" id="keyboard" aria-hidden="false">
+      <div class="kb-row" data-row="1"></div>
+      <div class="kb-row" data-row="2"></div>
+      <div class="kb-row" data-row="3"></div>
+    </div>
+
+    <div class="controls">
+      <button class="btn" id="restart">Restart</button>
+    </div>
+
+    <div class="message" id="message" role="status" aria-live="polite"></div>
+    <footer>Tip: type on your physical keyboard or click letters. Expand the word list to make it more fun.</footer>
+  </div>
+
+<script>
+/*
+ Simple Wordle clone:
+ - 5-letter words
+ - 6 guesses
+ - coloring: correct (green), present (yellow), absent (gray)
+ - small built-in word list (expandable)
+*/
+
+const WORD_LENGTH = 5;
+const MAX_ROWS = 6;
+
+// Small starter word list. Replace or extend with a larger dictionary.
+const WORDS = [
+  "apple","train","shore","light","grace","plane","crane","brave","theme","glass",
+  "about","other","their","which","there","would","could","these","sound","front"
+];
+
+// For valid guesses you may want to use a much larger list. Here we use WORDS as both solutions and valid guesses.
+const VALID = new Set(WORDS);
+
+// pick solution
+let solution = pickWord();
+let board = Array.from({length:MAX_ROWS},()=>Array(WORD_LENGTH).fill(""));
+let curRow = 0, curCol = 0, gameOver = false;
+
+// DOM refs
+const boardEl = document.getElementById('board');
+const keyboardEl = document.getElementById('keyboard');
+const messageEl = document.getElementById('message');
+const restartBtn = document.getElementById('restart');
+
+init();
+
+function init(){
+  createBoard();
+  createKeyboard();
+  attachEvents();
+  render();
+  setMessage("Good luck! (Solution chosen — try to guess it.)");
+}
+
+function pickWord(){
+  return WORDS[Math.floor(Math.random()*WORDS.length)].toLowerCase();
+}
+
+function createBoard(){
+  boardEl.innerHTML = "";
+  for(let r=0;r<MAX_ROWS;r++){
+    const row = document.createElement('div');
+    row.className = 'row';
+    for(let c=0;c<WORD_LENGTH;c++){
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+      row.appendChild(cell);
+    }
+    boardEl.appendChild(row);
+  }
+}
+
+const KEYS = [
+  "qwertyuiop",
+  "asdfghjkl",
+  "zxcvbnm"
+];
+
+function createKeyboard(){
+  // build keyboard rows
+  const rows = keyboardEl.querySelectorAll('.kb-row');
+  rows[0].innerHTML = ""; rows[1].innerHTML = ""; rows[2].innerHTML = "";
+  for(let i=0;i<KEYS.length;i++){
+    const rowKeys = KEYS[i].split('');
+    if(i===2){
+      // add Enter and Backspace
+      const enter = makeKey('Enter', true);
+      rows[i].appendChild(enter);
+    }
+    rowKeys.forEach(k=>{
+      rows[i].appendChild(makeKey(k.toUpperCase()));
+    });
+    if(i===2){
+      const back = makeKey('Backspace', true,'←');
+      rows[i].appendChild(back);
+    }
+  }
+}
+
+function makeKey(label, wide=false, display=null){
+  const btn = document.createElement('div');
+  btn.className = 'key' + (wide ? ' wide' : '');
+  btn.textContent = display || label;
+  btn.dataset.key = label.toLowerCase();
+  btn.addEventListener('click', ()=>handleKey(btn.dataset.key));
+  return btn;
+}
+
+function attachEvents(){
+  window.addEventListener('keydown', (e)=>{
+    if(gameOver) return;
+    if(e.key === "Enter") handleKey('enter');
+    else if(e.key === "Backspace") handleKey('backspace');
+    else if(e.key.length===1 && /[a-zA-Z]/.test(e.key)) handleKey(e.key.toLowerCase());
+  });
+
+  restartBtn.onclick = ()=>{ resetGame(); };
+}
+
+function handleKey(key){
+  if(gameOver) return;
+  if(key === 'enter'){
+    submitGuess();
+  } else if(key === 'backspace'){
+    if(curCol>0){
+      curCol--;
+      board[curRow][curCol] = "";
+      render();
+    }
+  } else if(/^[a-z]$/.test(key)){
+    if(curCol < WORD_LENGTH){
+      board[curRow][curCol] = key;
+      curCol++;
+      render();
+    }
+  }
+}
+
+// Render the grid and keyboard statuses
+function render(){
+  // grid
+  for(let r=0;r<MAX_ROWS;r++){
+    for(let c=0;c<WORD_LENGTH;c++){
+      const cell = boardEl.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+      const ch = board[r][c] || "";
+      cell.textContent = ch;
+      cell.className = 'cell' + (ch ? ' filled' : '');
+      // if row already checked, classes will be set during submitGuess (correct/present/absent)
+    }
+  }
+  // update keyboard colors if any
+  updateKeyboard();
+}
+
+function submitGuess(){
+  const guess = board[curRow].join('');
+  if(guess.length !== WORD_LENGTH){
+    setMessage("Not enough letters");
+    return;
+  }
+  if(!VALID.has(guess)){
+    setMessage("Not in word list");
+    return;
+  }
+
+  // compute coloring with proper handling of duplicates (Wordle rules)
+  const result = gradeGuess(guess, solution); // array of 'correct','present','absent'
+  // apply classes to cells with a small animation-like delay
+  for(let c=0;c<WORD_LENGTH;c++){
+    const cell = boardEl.querySelector(`.cell[data-r="${curRow}"][data-c="${c}"]`);
+    cell.classList.remove('filled');
+    // add class
+    cell.classList.add(result[c]);
+  }
+
+  // update keyboard key states (correct overrides present/absent, present overrides absent)
+  for(let c=0;c<WORD_LENGTH;c++){
+    const k = guess[c];
+    const keyEl = keyboardEl.querySelector(`.key[data-key="${k}"]`);
+    if(!keyEl) continue;
+    if(result[c] === 'correct'){
+      keyEl.classList.remove('present','absent'); keyEl.classList.add('correct');
+    } else if(result[c] === 'present'){
+      if(!keyEl.classList.contains('correct')){
+        keyEl.classList.remove('absent'); keyEl.classList.add('present');
+      }
+    } else { // absent
+      if(!keyEl.classList.contains('present') && !keyEl.classList.contains('correct')){
+        keyEl.classList.add('absent');
+      }
+    }
+  }
+
+  if(guess === solution){
+    setMessage(`You win! "${solution.toUpperCase()}" — restart to play again.`);
+    gameOver = true;
+    return;
+  }
+
+  curRow++;
+  curCol = 0;
+  if(curRow >= MAX_ROWS){
+    setMessage(`Out of tries! The word was "${solution.toUpperCase()}".`);
+    gameOver = true;
+    // reveal solution row style already applied
+    return;
+  }
+  setMessage(""); // clear message
+  render();
+}
+
+// Grade guess against solution with Wordle duplicate handling
+function gradeGuess(guess, sol){
+  const res = Array(WORD_LENGTH).fill('absent');
+  const solChars = sol.split('');
+  const guessChars = guess.split('');
+
+  // First pass: correct letters
+  for(let i=0;i<WORD_LENGTH;i++){
+    if(guessChars[i] === solChars[i]){
+      res[i] = 'correct';
+      solChars[i] = null; // consume
+      guessChars[i] = null;
+    }
+  }
+  // Second pass: present letters (exists elsewhere)
+  for(let i=0;i<WORD_LENGTH;i++){
+    if(guessChars[i]){
+      const idx = solChars.indexOf(guessChars[i]);
+      if(idx !== -1){
+        res[i] = 'present';
+        solChars[idx] = null; // consume
+      } else {
+        res[i] = 'absent';
+      }
+    }
+  }
+  return res;
+}
+
+function updateKeyboard(){
+  // (optional) could recolor keyboard based on classes already set; handled in submit
+}
+
+function setMessage(txt){
+  messageEl.textContent = txt;
+}
+
+function resetGame(){
+  solution = pickWord();
+  board = Array.from({length:MAX_ROWS},()=>Array(WORD_LENGTH).fill(""));
+  curRow = 0; curCol = 0; gameOver = false;
+  // reset keyboard
+  keyboardEl.querySelectorAll('.key').forEach(k => k.classList.remove('absent','present','correct'));
+  // reset board cells classes
+  boardEl.querySelectorAll('.cell').forEach(c => {
+    c.className = 'cell';
+    c.textContent = '';
+  });
+  setMessage("");
+  // small indicator (for development) - remove in production
+  console.log("New solution:", solution);
+}
+</script>
+</body>
+</html>
+
